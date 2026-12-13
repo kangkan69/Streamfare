@@ -65,7 +65,8 @@ function loadStream() {
 
   box.classList.add('has-src', 'busy');
   collapseWhenPlaying = true;
-  currentType = $('format').value === 'auto' ? detectStreamType(url) : $('format').value;
+  const chosenFormat = $('format')?.value ?? 'auto'; // older index.html has no Format menu
+  currentType = chosenFormat === 'auto' ? detectStreamType(url) : chosenFormat;
   player.load(src, currentType);
 }
 
