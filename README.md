@@ -7,7 +7,7 @@
 ![Node](https://img.shields.io/badge/node-%E2%89%A518-f97316?style=flat-square&logo=nodedotjs&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-22c55e?style=flat-square)
 ![Frontend](https://img.shields.io/badge/frontend-vanilla%20JS-fbbf24?style=flat-square&logo=javascript&logoColor=black)
-![Formats](https://img.shields.io/badge/HLS%20%C2%B7%20MPEG--TS%20%C2%B7%20FLV%20%C2%B7%20MP4-ef4444?style=flat-square)
+![Formats](https://img.shields.io/badge/HLS%20%C2%B7%20DASH%20%C2%B7%20MPEG--TS%20%C2%B7%20FLV%20%C2%B7%20MP4-ef4444?style=flat-square)
 
 **Paste a link. Add the headers it needs. Watch.**
 
@@ -26,7 +26,7 @@
 
 | | |
 |---|---|
-| 🎬 **Real player** | HLS (`.m3u8`), MPEG-TS, FLV and plain MP4 through hls.js and mpegts.js |
+| 🎬 **Real player** | HLS (`.m3u8`), DASH (`.mpd`), MPEG-TS, FLV and plain MP4 through hls.js, dash.js and mpegts.js |
 | 🧩 **Headers on demand** | Referer, Origin, User-Agent, Cookie and Authorization are typed in right on the page |
 | 🔗 **Smart link paste** | Understands `url\|Referer=...&Origin=...` links and fills the fields for you |
 | 🔴 **LIVE button** | Jumps to the live edge, and turns grey when you fall behind |
@@ -125,7 +125,7 @@ streamfare/
     │   └── style.css      all styling, theme values are variables at the top
     └── js/
         ├── main.js        connects the form, player and UI
-        ├── player.js      StreamPlayer class (HLS, MPEG-TS/FLV, native)
+        ├── player.js      StreamPlayer class (HLS, DASH, MPEG-TS/FLV, native)
         ├── controls.js    volume, picture filters, buttons, shortcuts
         ├── select.js      glass dropdown that replaces native menus
         ├── link.js        link parsing and proxy URLs
@@ -162,7 +162,7 @@ Most changes are one small edit. Everything below lives in `public/css/style.css
 
 - Streamfare is **only a player**. It contains no channels or links, and you supply your own.
 - Use it only with streams you have the right to watch.
-- DRM-protected streams (Widevine and similar) are not supported, and it does not bypass any protection.
+- DRM-protected streams (Widevine, PlayReady and similar) are not supported, and it does not bypass any protection. DASH links that declare content protection are detected and reported instead of failing silently.
 - Tokenized links expire. A dead link needs a new one.
 - The proxy is meant for **your own computer**. Do not host it publicly, because it fetches any address it is given and anyone could use it.
 

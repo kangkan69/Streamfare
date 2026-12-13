@@ -21,6 +21,7 @@ const player = new StreamPlayer(video, {
 });
 
 let collapseWhenPlaying = false;
+let currentType = 'native';
 
 // ---------- form ----------
 
@@ -64,7 +65,8 @@ function loadStream() {
 
   box.classList.add('has-src', 'busy');
   collapseWhenPlaying = true;
-  player.load(src, detectStreamType(url));
+  currentType = $('format').value === 'auto' ? detectStreamType(url) : $('format').value;
+  player.load(src, currentType);
 }
 
 function fillQualityMenu(levels) {
@@ -98,7 +100,10 @@ video.addEventListener('waiting', () => {
 video.addEventListener('error', () => {
   box.classList.remove('busy');
   document.body.classList.remove('watching');
-  setStatus('error', 'Error: playback failed. Check the URL and headers, or toggle the proxy.');
+  const unknownFormat = currentType === 'native' && !/\.(mp4|webm|ogg)(\?|$)/i.test($('url').value);
+  setStatus('error', unknownFormat
+    ? 'The browser cannot play this format. Try HLS, DASH, MPEG-TS or FLV under Format.'
+    : 'Error: playback failed. Check the URL and headers, or toggle the proxy.');
 });
 
 // ---------- proxy availability ----------

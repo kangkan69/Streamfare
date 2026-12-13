@@ -1,4 +1,4 @@
-// StreamPlayer wraps hls.js / mpegts.js / the native <video> behind one small API.
+// StreamPlayer wraps hls.js / dash.js / mpegts.js / the native <video> behind one small API.
 //
 //   const player = new StreamPlayer(videoEl, { onStatus, onQualities });
 //   player.load(url, 'hls');
@@ -6,13 +6,18 @@
 // onStatus(state, text)   state: 'loading' | 'playing' | 'error'
 // onQualities(levels)     hls quality levels, [] when there are none
 
+const DRM_MESSAGE =
+  'This stream looks DRM-protected (Widevine/PlayReady). Streamfare cannot play protected streams.';
+
 export class StreamPlayer {
   constructor(video, { onStatus = () => {}, onQualities = () => {} } = {}) {
     this.video = video;
     this.onStatus = onStatus;
     this.onQualities = onQualities;
     this.hls = null;
+    this.dash = null;
     this.mpegts = null;
+    this.loadId = 0; // lets a slow async load notice it was replaced
   }
 
   load(src, type) {
@@ -22,6 +27,8 @@ export class StreamPlayer {
     switch (type) {
       case 'hls':
         return this.#loadHls(src);
+      case 'dash':
+        return this.#loadDash(src);
       case 'flv':
       case 'mpegts':
         return this.#loadMpegts(src, type);
@@ -31,15 +38,24 @@ export class StreamPlayer {
   }
 
   destroy() {
+    this.loadId++;
     this.hls?.destroy();
+    this.dash?.reset();
     this.mpegts?.destroy();
     this.hls = null;
+    this.dash = null;
     this.mpegts = null;
     this.onQualities([]);
   }
 
   setQuality(index) {
     if (this.hls) this.hls.currentLevel = index; // -1 = auto
+
+    if (this.dash) {
+      const auto = index === -1;
+      this.dash.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: auto } } } });
+      if (!auto) this.dash.setQualityFor('video', index);
+    }
   }
 
   // Time (in seconds) of the newest playable position, or null if unknown
@@ -93,6 +109,46 @@ export class StreamPlayer {
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
       else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
     });
+  }
+
+  async #loadDash(src) {
+    if (!window.dashjs) return this.onStatus('error', 'The DASH library did not load. Check your connection.');
+
+    const loadId = this.loadId;
+    const manifest = await this.#inspectManifest(src);
+    if (loadId !== this.loadId) return; // another stream was loaded meanwhile
+
+    if (manifest.status && !manifest.ok) {
+      return this.onStatus('error', `Manifest refused (HTTP ${manifest.status}). Check Referer, Origin and the link's token.`);
+    }
+    if (manifest.protected) return this.onStatus('error', DRM_MESSAGE);
+
+    const dash = dashjs.MediaPlayer().create();
+    this.dash = dash;
+    dash.initialize(this.video, src, true);
+
+    const events = dashjs.MediaPlayer.events;
+    dash.on(events.STREAM_INITIALIZED, () => {
+      this.onQualities(dash.getBitrateInfoListFor('video'));
+      this.onStatus('playing', 'Playing (DASH)');
+    });
+    dash.on(events.ERROR, (e) => {
+      const message = String(e.error?.message ?? e.error ?? 'unknown error');
+      const drm = /protect|license|drm|encrypt|key/i.test(message);
+      this.onStatus('error', drm ? DRM_MESSAGE : `Error: ${message}`);
+    });
+  }
+
+  // Reads the manifest ourselves first, so we can say why it will not play
+  async #inspectManifest(src) {
+    try {
+      const response = await fetch(src);
+      if (!response.ok) return { status: response.status, ok: false };
+      const text = await response.text();
+      return { status: response.status, ok: true, protected: /<ContentProtection/i.test(text) };
+    } catch {
+      return {}; // blocked by CORS or offline: let dash.js try and report
+    }
   }
 
   #loadMpegts(src, type) {

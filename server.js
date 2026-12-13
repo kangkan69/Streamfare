@@ -110,18 +110,35 @@ async function pipeBody(upstream, req, res) {
   res.end();
 }
 
-async function handleProxy(req, res, params) {
-  const target = params.get('url');
-  if (!target) {
-    res.writeHead(400, CORS);
-    return res.end('Missing url parameter');
+function isDashManifest(url, contentType) {
+  return /\.mpd/i.test(url) || contentType.includes('dash+xml');
+}
+
+// DASH manifests list segments with relative paths, so unlike HLS we cannot point
+// each one back at /proxy. Instead we insert a <BaseURL> that sends every segment
+// through /px/<id>/..., where <id> remembers the real folder and the headers to use.
+function rewriteDashManifest(text, manifestUrl, params) {
+  const manifest = new URL(manifestUrl);
+  const forwarded = {};
+  for (const param of Object.keys(FORWARDED_HEADERS)) {
+    if (params.get(param)) forwarded[param] = params.get(param);
   }
 
+  const id = Buffer.from(
+    JSON.stringify({
+      base: new URL('.', manifest).href, // folder the manifest lives in
+      query: manifest.search.includes('hdnea') ? manifest.search : '',
+      params: forwarded,
+    })
+  ).toString('base64url');
+
+  return text.replace(/(<MPD\b[^>]*>)/, `$1<BaseURL>/px/${id}/</BaseURL>`);
+}
+
+// Fetches one URL with the given headers and sends it back, rewriting playlists
+async function relay(req, res, target, upstreamHeaders, params) {
   try {
-    const upstream = await fetch(target, {
-      headers: buildUpstreamHeaders(params, req),
-      redirect: 'follow',
-    });
+    const upstream = await fetch(target, { headers: upstreamHeaders, redirect: 'follow' });
 
     if (!upstream.ok) {
       console.log(`Upstream ${upstream.status}: ${target}`);
@@ -137,6 +154,12 @@ async function handleProxy(req, res, params) {
       return res.end(playlist);
     }
 
+    if (isDashManifest(upstream.url, contentType)) {
+      const manifest = rewriteDashManifest(await upstream.text(), upstream.url, params);
+      res.writeHead(200, { ...CORS, 'Content-Type': 'application/dash+xml' });
+      return res.end(manifest);
+    }
+
     const headers = { ...CORS, 'Content-Type': contentType };
     const range = upstream.headers.get('content-range');
     if (range) headers['Content-Range'] = range;
@@ -149,12 +172,39 @@ async function handleProxy(req, res, params) {
   }
 }
 
+// /proxy?url=...&referer=...
+function handleProxy(req, res, params) {
+  const target = params.get('url');
+  if (!target) {
+    res.writeHead(400, CORS);
+    return res.end('Missing url parameter');
+  }
+  return relay(req, res, target, buildUpstreamHeaders(params, req), params);
+}
+
+// /px/<id>/<path>  (DASH segments, see rewriteDashManifest)
+function handleSegment(req, res, url) {
+  const [, , id, ...rest] = url.pathname.split('/');
+  let info;
+  try {
+    info = JSON.parse(Buffer.from(id, 'base64url').toString());
+  } catch {
+    res.writeHead(400, CORS);
+    return res.end('Bad segment path');
+  }
+
+  const target = new URL(rest.join('/') + (url.search || info.query), info.base).href;
+  const params = new URLSearchParams(info.params);
+  return relay(req, res, target, buildUpstreamHeaders(params, req), params);
+}
+
 // ---------- start ----------
 
 http
   .createServer((req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (url.pathname === '/proxy') return handleProxy(req, res, url.searchParams);
+    if (url.pathname.startsWith('/px/')) return handleSegment(req, res, url);
     serveStatic(res, url.pathname);
   })
   .listen(PORT, () => console.log(`Streamfare running at http://localhost:${PORT}`));

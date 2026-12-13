@@ -33,6 +33,7 @@ export function parseStreamLink(input) {
 // Which player engine a URL needs
 export function detectStreamType(url) {
   if (/\.m3u8(\?|$)/i.test(url)) return 'hls';
+  if (/\.mpd(\?|$)/i.test(url)) return 'dash';
   if (/\.flv(\?|$)/i.test(url)) return 'flv';
   if (/\.ts(\?|$)/i.test(url)) return 'mpegts';
   return 'native';
